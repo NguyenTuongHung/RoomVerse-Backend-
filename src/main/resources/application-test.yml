@@ -1,0 +1,12 @@
+spring:
+  # Tách biệt môi trường unit/slice test khỏi MySQL local.
+  # Khi bổ sung repository/integration test thực tế, thay cấu hình này bằng Testcontainers MySQL hoặc H2.
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
+      - org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration
+      - org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration
+
+app:
+  cors:
+    allowed-origins: http://localhost:5173

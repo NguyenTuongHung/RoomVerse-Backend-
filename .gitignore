@@ -1,0 +1,32 @@
+# Maven build output
+target/
+
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+application-local.yml
+application-local.yaml
+application-local.properties
+
+# Keep Maven Wrapper
+!mvnw
+!mvnw.cmd
+!.mvn/
+!.mvn/wrapper/
+
+# Logs & temp files
+*.log
+logs/
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+
+# OS files
+.DS_Store
+Thumbs.db
