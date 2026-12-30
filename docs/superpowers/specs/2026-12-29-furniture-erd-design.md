@@ -6,23 +6,43 @@ Tài liệu này chốt mô hình dữ liệu quan hệ (ERD) cho 6 phân hệ c
 
 ```mermaid
 erDiagram
+    users ||--o{ refresh_tokens : "owns"
+    users ||--o{ otp_verifications : "requests"
+    users ||--o{ user_addresses : "saves"
+    users ||--o{ wishlists : "favorites"
     users ||--o{ carts : "has"
     users ||--o{ orders : "places"
     users ||--o{ room_blueprints : "creates"
+    users ||--o{ reviews : "writes"
+    users ||--o{ promotion_usages : "uses"
 
     categories ||--o{ categories : "parent_of"
     categories ||--o{ products : "contains"
+    brands ||--o{ products : "manufactures"
 
     products ||--o{ product_variants : "has"
-    products ||--o{ model_assets : "uses"
-    product_variants ||--o| model_assets : "overrides_with"
+    products ||--o{ product_images : "shows"
+    products ||--o{ model_assets : "uses_3d"
+    products ||--o{ wishlists : "liked_in"
+    products ||--o{ reviews : "reviewed_in"
+
+    product_variants ||--o| model_assets : "overrides_3d"
     product_variants ||--|| inventories : "tracks"
+    inventories ||--o{ inventory_transactions : "logs"
 
     carts ||--o{ cart_items : "contains"
     product_variants ||--o{ cart_items : "added_to"
+    promotions ||--o{ carts : "applied_to"
 
     orders ||--o{ order_items : "contains"
+    orders ||--o{ order_status_history : "tracks_status"
+    orders ||--o{ payments : "paid_by"
     product_variants ||--o{ order_items : "ordered_in"
+    promotions ||--o{ orders : "discounts"
+    promotions ||--o{ promotion_usages : "tracked_in"
+    orders ||--o| promotion_usages : "consumes"
+
+    reviews ||--o{ review_images : "attaches"
 
     room_blueprints ||--o{ blueprint_items : "places"
     product_variants ||--o{ blueprint_items : "referenced_by"
@@ -33,8 +53,52 @@ erDiagram
         varchar full_name
         varchar password_hash
         varchar role
+        varchar auth_provider
+        varchar provider_id
+        boolean email_verified
+        datetime deleted_at
         datetime created_at
         datetime updated_at
+    }
+
+    refresh_tokens {
+        bigint id PK
+        bigint user_id FK
+        varchar token_hash UK
+        datetime expires_at
+        boolean is_revoked
+        datetime created_at
+    }
+
+    otp_verifications {
+        bigint id PK
+        bigint user_id FK
+        varchar email
+        varchar purpose
+        varchar otp_hash
+        datetime expires_at
+        boolean is_used
+        datetime created_at
+    }
+
+    user_addresses {
+        bigint id PK
+        bigint user_id FK
+        varchar receiver_name
+        varchar receiver_phone
+        varchar province
+        varchar district
+        varchar ward
+        varchar street_address
+        boolean is_default
+        datetime created_at
+    }
+
+    wishlists {
+        bigint id PK
+        bigint user_id FK
+        bigint product_id FK
+        datetime created_at
     }
 
     categories {
@@ -46,9 +110,18 @@ erDiagram
         boolean is_active
     }
 
+    brands {
+        bigint id PK
+        varchar name
+        varchar slug UK
+        varchar logo_url
+        boolean is_active
+    }
+
     products {
         bigint id PK
         bigint category_id FK
+        bigint brand_id FK
         varchar name
         varchar slug UK
         text description
@@ -56,9 +129,21 @@ erDiagram
         decimal width_cm
         decimal depth_cm
         decimal height_cm
+        varchar style
         varchar status
+        datetime deleted_at
         datetime created_at
         datetime updated_at
+    }
+
+    product_images {
+        bigint id PK
+        bigint product_id FK
+        varchar image_url
+        varchar alt_text
+        varchar image_type
+        int sort_order
+        boolean is_primary
     }
 
     product_variants {
@@ -82,7 +167,20 @@ erDiagram
         int quantity_on_hand
         int quantity_reserved
         int reorder_threshold
+        bigint version
         datetime updated_at
+    }
+
+    inventory_transactions {
+        bigint id PK
+        bigint inventory_id FK
+        bigint created_by FK
+        varchar change_type
+        int quantity_delta
+        varchar reference_type
+        bigint reference_id
+        varchar note
+        datetime created_at
     }
 
     model_assets {
@@ -100,9 +198,33 @@ erDiagram
         datetime created_at
     }
 
+    promotions {
+        bigint id PK
+        varchar code UK
+        varchar discount_type
+        decimal discount_value
+        decimal min_order_amount
+        decimal max_discount_amount
+        int usage_limit
+        int used_count
+        datetime start_at
+        datetime end_at
+        boolean is_active
+    }
+
+    promotion_usages {
+        bigint id PK
+        bigint promotion_id FK
+        bigint user_id FK
+        bigint order_id FK,UK
+        decimal discount_applied
+        datetime used_at
+    }
+
     carts {
         bigint id PK
         bigint user_id FK
+        bigint promotion_id FK
         varchar session_token UK
         varchar status
         datetime created_at
@@ -121,14 +243,17 @@ erDiagram
     orders {
         bigint id PK
         bigint user_id FK
+        bigint promotion_id FK
         varchar order_code UK
         varchar status
         decimal subtotal_amount
+        decimal discount_amount
         decimal shipping_fee
         decimal total_amount
         varchar receiver_name
         varchar receiver_phone
         varchar shipping_address
+        varchar cancel_reason
         text note
         datetime created_at
         datetime updated_at
@@ -145,6 +270,48 @@ erDiagram
         decimal line_total
     }
 
+    order_status_history {
+        bigint id PK
+        bigint order_id FK
+        bigint changed_by FK
+        varchar from_status
+        varchar to_status
+        varchar note
+        datetime created_at
+    }
+
+    payments {
+        bigint id PK
+        bigint order_id FK
+        varchar method
+        varchar status
+        decimal amount
+        varchar idempotency_key UK
+        varchar txn_ref UK
+        varchar provider_txn_no
+        boolean signature_valid
+        text raw_callback_json
+        datetime paid_at
+        datetime created_at
+    }
+
+    reviews {
+        bigint id PK
+        bigint product_id FK
+        bigint user_id FK
+        bigint order_item_id FK
+        int rating
+        text comment
+        varchar status
+        datetime created_at
+    }
+
+    review_images {
+        bigint id PK
+        bigint review_id FK
+        varchar image_url
+    }
+
     room_blueprints {
         bigint id PK
         bigint user_id FK
@@ -155,6 +322,7 @@ erDiagram
         varchar floor_color_hex
         varchar wall_color_hex
         varchar thumbnail_url
+        varchar share_token UK
         boolean is_public
         datetime created_at
         datetime updated_at
