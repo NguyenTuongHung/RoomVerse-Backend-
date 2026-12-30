@@ -20,11 +20,13 @@
 | **2.11. Review & Rating** | **Chưa có bảng** | Thiếu đánh giá 1–5 sao, kiểm duyệt, đính kèm ảnh | Thêm `reviews`, `review_images` | P1 / P2 |
 | **2.12. Promotion** | **Chưa có bảng** | Thiếu mã giảm giá, thời hạn, giới hạn lượt dùng | Thêm `promotions`, `promotion_usages` | P1 |
 
-> **Lưu ý về vai trò `STAFF`:** Trong PDF mục `2.1` ghi 4 vai trò (`Guest, Customer, Staff, Admin`), còn trước đó bạn đã quyết định **bỏ `STAFF` (chỉ giữ `CUSTOMER` và `ADMIN`)**. Trong ERD v2 này cột `users.role` vẫn dùng kiểu `VARCHAR(50)` nên hỗ trợ linh hoạt cả hai — bạn vui lòng xác nhận muốn giữ `CUSTOMER / ADMIN` hay bật lại `STAFF`.
-
 ---
 
-## 2. Sơ đồ ERD v2 (25 bảng — Bao phủ đủ P0, P1, P2)
+## 2. Sơ đồ ERD v2 (25 bảng — Chia theo phân hệ)
+
+Để dễ đọc khi xem/in, ERD 25 bảng được tách thành **1 sơ đồ tổng quan** (ẩn cột) và **5 sơ đồ chi tiết** theo từng phân hệ. Các bảng thuộc phân hệ khác chỉ hiển thị tối giản khóa chính (`bigint id PK`) để giữ rõ đường nối khóa ngoại (`FK`).
+
+### 2.0. Tổng quan quan hệ (25 bảng — ẩn cột)
 
 ```mermaid
 erDiagram
@@ -68,6 +70,21 @@ erDiagram
 
     room_blueprints ||--o{ blueprint_items : "places"
     product_variants ||--o{ blueprint_items : "referenced_by"
+```
+
+---
+
+### 2.1. Phân hệ Auth & User (5 bảng chính)
+
+Bảng tham chiếu từ phân hệ khác: `products`.
+
+```mermaid
+erDiagram
+    users ||--o{ refresh_tokens : "owns"
+    users ||--o{ otp_verifications : "requests"
+    users ||--o{ user_addresses : "saves"
+    users ||--o{ wishlists : "favorites"
+    products ||--o{ wishlists : "liked_in"
 
     users {
         bigint id PK
@@ -122,6 +139,36 @@ erDiagram
         bigint product_id FK
         datetime created_at
     }
+
+    products {
+        bigint id PK "ref: Catalog"
+    }
+```
+
+| Bảng | Mô tả ngắn |
+|---|---|
+| `users` | Tài khoản người dùng, phân quyền (`role`), hỗ trợ đăng nhập thường hoặc OAuth (`auth_provider`, `provider_id`) và xóa mềm (`deleted_at`). |
+| `refresh_tokens` | Lưu hash của Refresh Token để gia hạn phiên đăng nhập và thu hồi token (`is_revoked`) khi đăng xuất. |
+| `otp_verifications` | Lưu mã OTP (dạng hash) và hạn dùng cho xác thực email, quên mật khẩu hoặc đổi thông tin nhạy cảm (`purpose`). |
+| `user_addresses` | Sổ địa chỉ giao hàng của người dùng, hỗ trợ lưu nhiều địa chỉ và đánh dấu địa chỉ mặc định (`is_default`). |
+| `wishlists` | Danh sách sản phẩm yêu thích mà người dùng đã lưu. |
+
+---
+
+### 2.2. Phân hệ Catalog & Kho hàng (7 bảng chính)
+
+Bảng tham chiếu từ phân hệ khác: `users`.
+
+```mermaid
+erDiagram
+    categories ||--o{ categories : "parent_of"
+    categories ||--o{ products : "contains"
+    brands ||--o{ products : "manufactures"
+    products ||--o{ product_images : "shows"
+    products ||--o{ product_variants : "has"
+    product_variants ||--|| inventories : "tracks"
+    inventories ||--o{ inventory_transactions : "logs"
+    users ||--o{ inventory_transactions : "created_by"
 
     categories {
         bigint id PK
@@ -205,43 +252,42 @@ erDiagram
         datetime created_at
     }
 
-    model_assets {
-        bigint id PK
-        bigint product_id FK
-        bigint product_variant_id FK
-        varchar format
-        varchar file_url
-        varchar thumbnail_url
-        decimal default_scale
-        bigint file_size_bytes
-        varchar license_type
-        varchar source_url
-        boolean is_default
-        datetime created_at
+    users {
+        bigint id PK "ref: Auth & User"
     }
+```
 
-    promotions {
-        bigint id PK
-        varchar code UK
-        varchar discount_type
-        decimal discount_value
-        decimal min_order_amount
-        decimal max_discount_amount
-        int usage_limit
-        int used_count
-        datetime start_at
-        datetime end_at
-        boolean is_active
-    }
+| Bảng | Mô tả ngắn |
+|---|---|
+| `categories` | Danh mục sản phẩm dạng cây (tự tham chiếu qua `parent_id`), hỗ trợ sắp xếp và ẩn/hiện. |
+| `brands` | Thông tin thương hiệu / nhà sản xuất gắn với sản phẩm. |
+| `products` | Thông tin cốt lõi của sản phẩm nội thất (giá gốc, kích thước W×D×H, phong cách, trạng thái, xóa mềm `deleted_at`). |
+| `product_images` | Thư viện nhiều ảnh cho mỗi sản phẩm (ảnh chính, ảnh góc chụp/lifestyle, thứ tự hiển thị). |
+| `product_variants` | Các biến thể bán thực tế của sản phẩm theo màu sắc, chất liệu, mã `sku` và giá riêng. |
+| `inventories` | Tồn kho theo từng biến thể (`quantity_on_hand`, `quantity_reserved`, ngưỡng cảnh báo nhập hàng) kèm `version` chống bán vượt tồn. |
+| `inventory_transactions` | Nhật ký mọi biến động kho (nhập, xuất, giữ hàng, hoàn hàng) kèm người thực hiện và tham chiếu đơn hàng. |
 
-    promotion_usages {
-        bigint id PK
-        bigint promotion_id FK
-        bigint user_id FK
-        bigint order_id FK,UK
-        decimal discount_applied
-        datetime used_at
-    }
+---
+
+### 2.3. Phân hệ Giỏ hàng, Đơn hàng & Thanh toán (6 bảng chính)
+
+Bảng tham chiếu từ phân hệ khác: `users`, `product_variants`, `promotions`.
+
+```mermaid
+erDiagram
+    users ||--o{ carts : "has"
+    users ||--o{ orders : "places"
+    users ||--o{ order_status_history : "changed_by"
+    promotions ||--o{ carts : "applied_to"
+    promotions ||--o{ orders : "discounts"
+
+    carts ||--o{ cart_items : "contains"
+    product_variants ||--o{ cart_items : "added_to"
+
+    orders ||--o{ order_items : "contains"
+    orders ||--o{ order_status_history : "tracks_status"
+    orders ||--o{ payments : "paid_by"
+    product_variants ||--o{ order_items : "ordered_in"
 
     carts {
         bigint id PK
@@ -317,6 +363,68 @@ erDiagram
         datetime created_at
     }
 
+    users {
+        bigint id PK "ref: Auth & User"
+    }
+
+    product_variants {
+        bigint id PK "ref: Catalog"
+    }
+
+    promotions {
+        bigint id PK "ref: Promotion"
+    }
+```
+
+| Bảng | Mô tả ngắn |
+|---|---|
+| `carts` | Giỏ hàng của người dùng (hoặc khách vãng lai qua `session_token`), lưu mã giảm giá đang áp dụng. |
+| `cart_items` | Từng dòng biến thể sản phẩm và số lượng nằm trong giỏ hàng. |
+| `orders` | Đơn đặt hàng gồm mã đơn, trạng thái, tổng tiền/giảm giá/phí ship, thông tin người nhận snapshot và lý do hủy. |
+| `order_items` | Chi tiết từng sản phẩm trong đơn hàng, lưu snapshot tên, SKU và đơn giá tại thời điểm mua để không bị đổi khi sửa catalog. |
+| `order_status_history` | Lịch sử chuyển trạng thái đơn hàng (`from_status` → `to_status`), ghi rõ người thao tác và ghi chú. |
+| `payments` | Giao dịch thanh toán (COD / VNPay…), có `idempotency_key` và `txn_ref` chống xử lý trùng IPN, lưu trạng thái chữ ký và payload gốc. |
+
+---
+
+### 2.4. Phân hệ Khuyến mãi & Đánh giá (4 bảng chính)
+
+Bảng tham chiếu từ phân hệ khác: `users`, `products`, `orders`, `order_items`.
+
+```mermaid
+erDiagram
+    users ||--o{ promotion_usages : "uses"
+    promotions ||--o{ promotion_usages : "tracked_in"
+    orders ||--o| promotion_usages : "consumes"
+
+    users ||--o{ reviews : "writes"
+    products ||--o{ reviews : "reviewed_in"
+    order_items ||--o{ reviews : "verified_by"
+    reviews ||--o{ review_images : "attaches"
+
+    promotions {
+        bigint id PK
+        varchar code UK
+        varchar discount_type
+        decimal discount_value
+        decimal min_order_amount
+        decimal max_discount_amount
+        int usage_limit
+        int used_count
+        datetime start_at
+        datetime end_at
+        boolean is_active
+    }
+
+    promotion_usages {
+        bigint id PK
+        bigint promotion_id FK
+        bigint user_id FK
+        bigint order_id FK,UK
+        decimal discount_applied
+        datetime used_at
+    }
+
     reviews {
         bigint id PK
         bigint product_id FK
@@ -332,6 +440,59 @@ erDiagram
         bigint id PK
         bigint review_id FK
         varchar image_url
+    }
+
+    users {
+        bigint id PK "ref: Auth & User"
+    }
+
+    products {
+        bigint id PK "ref: Catalog"
+    }
+
+    orders {
+        bigint id PK "ref: Order"
+    }
+
+    order_items {
+        bigint id PK "ref: Order"
+    }
+```
+
+| Bảng | Mô tả ngắn |
+|---|---|
+| `promotions` | Mã giảm giá / chương trình khuyến mãi (loại giảm, mức giảm tối đa, đơn tối thiểu, thời hạn, giới hạn lượt dùng). |
+| `promotion_usages` | Ghi nhận từng lần áp dụng mã giảm giá theo người dùng và đơn hàng (mỗi đơn tối đa 1 lượt). |
+| `reviews` | Đánh giá 1–5 sao và bình luận của người dùng cho sản phẩm, gắn với `order_item_id` để xác thực đã mua hàng. |
+| `review_images` | Các ảnh đính kèm trong một đánh giá sản phẩm. |
+
+---
+
+### 2.5. Phân hệ Không gian 3D & Room Planner (3 bảng chính)
+
+Bảng tham chiếu từ phân hệ khác: `users`, `products`, `product_variants`.
+
+```mermaid
+erDiagram
+    products ||--o{ model_assets : "uses_3d"
+    product_variants ||--o| model_assets : "overrides_3d"
+    users ||--o{ room_blueprints : "creates"
+    room_blueprints ||--o{ blueprint_items : "places"
+    product_variants ||--o{ blueprint_items : "referenced_by"
+
+    model_assets {
+        bigint id PK
+        bigint product_id FK
+        bigint product_variant_id FK
+        varchar format
+        varchar file_url
+        varchar thumbnail_url
+        decimal default_scale
+        bigint file_size_bytes
+        varchar license_type
+        varchar source_url
+        boolean is_default
+        datetime created_at
     }
 
     room_blueprints {
@@ -365,17 +526,22 @@ erDiagram
         datetime created_at
         datetime updated_at
     }
+
+    users {
+        bigint id PK "ref: Auth & User"
+    }
+
+    products {
+        bigint id PK "ref: Catalog"
+    }
+
+    product_variants {
+        bigint id PK "ref: Catalog"
+    }
 ```
 
----
-
-## 3. Phân nhóm triển khai đề xuất (để không bị quá tải)
-
-- **Đợt P0 (lõi bắt buộc — nên migrate trước):**
-  `refresh_tokens`, `user_addresses`, `product_images`, `order_status_history`, `payments`, thêm `deleted_at` (`products`) và `version` (`inventories`).
-- **Đợt P1 (nên hoàn thành):**
-  `otp_verifications`, `wishlists`, `brands`, `inventory_transactions`, `promotions`, `promotion_usages`, `reviews`.
-- **Đợt P2 (mở rộng nâng cao):**
-  `review_images`, `share_token` (`room_blueprints`), `auth_provider` / `provider_id` (Google OAuth).
-
-> **Lưu ý về Flyway:** Hiện dự án đang dùng `schema.sql` chạy tay. Theo Baseline V1.0 (mục 1.2) và quy tắc Git của bạn, khi duyệt ERD v2 này ta nên giữ nguyên 12 bảng cũ và tạo file **migration bổ sung `schema_v2_migration.sql`** (không làm mất dữ liệu 20 sản phẩm + 10 mô hình 3D đang có trong `roomverse`).
+| Bảng | Mô tả ngắn |
+|---|---|
+| `model_assets` | Tài nguyên mô hình 3D (`.glb`/`.gltf`…) gắn với sản phẩm hoặc ghi đè riêng cho từng biến thể, kèm tỉ lệ mặc định và thông tin bản quyền. |
+| `room_blueprints` | Bản thiết kế căn phòng 3D của người dùng (kích thước phòng, màu sàn/tường, ảnh preview, `share_token` để chia sẻ URL). |
+| `blueprint_items` | Từng món nội thất (tham chiếu `product_variants`) được đặt trong bản vẽ kèm tọa độ XYZ, góc xoay Y, tỉ lệ và trạng thái khóa vị trí. |
